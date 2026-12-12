@@ -1,0 +1,149 @@
+/* ==========================================================================
+   Design system · tokens
+   Para cambiar la apariencia de la web edita solo este archivo.
+   Capas:
+     1. Primitivos: valores crudos (paleta, fuentes, escalas).
+     2. Semánticos: para qué se usa cada valor (tema claro).
+     3. Tema oscuro: redefine solo los semánticos que cambian.
+   styles.css solo consume los tokens semánticos.
+   ========================================================================== */
+
+/* ---------- 1. Primitivos ---------- */
+:root {
+  /* Paleta de marca (verde). Cambia estos valores para otra paleta */
+  --palette-50:  #F9FCF8;
+  --palette-100: #E6F2EA;
+  --palette-200: #cfe8d8;
+  --palette-300: #A8D5BA;
+  --palette-400: #9cc7ad;
+  --palette-500: #4C956C;
+  --palette-600: #3f6b57;
+  --palette-700: #166534;
+  --palette-800: #0F3D2E;
+  --palette-900: #0d2c21;
+  --palette-950: #06160f;
+
+  /* Paleta de estado (error) */
+  --danger-50:  #fbe9e7;
+  --danger-300: #ffb4a8;
+  --danger-700: #9b2c1f;
+  --danger-900: #3a1f1c;
+
+  /* Tipografía */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-weight-regular: 400;
+  --font-weight-semibold: 600;
+  --line-height-base: 1.5;
+  --line-height-tight: 1.3;
+
+  /* Escala tipográfica */
+  --text-2xs: .72rem;
+  --text-xs: .78rem;
+  --text-sm: .85rem;
+  --text-md: .95rem;
+  --text-lg: 1rem;
+  --text-xl: 1.3rem;
+  --text-hero: 3.6rem;
+
+  /* Espaciado */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+
+  /* Radios */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  /* Movimiento */
+  --duration-fast: .15s;
+  --duration-base: .2s;
+
+  /* Layout */
+  --app-max-width: 1100px;
+  --sidebar-width: 280px;
+}
+
+/* ---------- 2. Semánticos · tema claro ---------- */
+:root {
+  /* Fondos */
+  --page-a: var(--palette-100);
+  --page-b: var(--palette-500);
+  --surface: var(--palette-50);
+  --surface-2: var(--palette-100);
+  --input-bg: var(--palette-50);
+  --hover: var(--palette-100);
+  --active: var(--palette-300);
+
+  /* Texto y bordes */
+  --text: var(--palette-800);
+  --soft: var(--palette-600);
+  --border: var(--palette-300);
+  --link: var(--palette-700);
+
+  /* Encabezado */
+  --header-bg: var(--palette-800);
+  --header-text: var(--palette-50);
+  --header-sub: var(--palette-300);
+
+  /* Acento (botones principales, foco) */
+  --accent: var(--palette-700);
+  --accent-hover: var(--palette-800);
+  --accent-text: var(--palette-50);
+
+  /* Mensaje del usuario */
+  --user-bg: var(--palette-700);
+  --user-text: var(--palette-50);
+  --user-meta: var(--palette-200);
+
+  /* Código */
+  --code-bg: var(--palette-800);
+  --code-text: var(--palette-100);
+  --inline-code: #0f3d2e1f;
+
+  /* Error */
+  --danger-bg: var(--danger-50);
+  --danger: var(--danger-700);
+
+  /* Capas y sombras */
+  --shadow: #0f3d2e59;
+  --overlay: #0f3d2e80;
+  --on-dark-hover: #ffffff1f;
+  --on-dark-hover-strong: #ffffff38;
+  --bubble-shadow: #0f3d2e26;
+}
+
+/* ---------- 3. Tema oscuro ---------- */
+:root[data-theme="dark"] {
+  --page-a: #0a1f17;
+  --page-b: var(--palette-800);
+  --surface: var(--palette-900);
+  --surface-2: #0a2219;
+  --input-bg: var(--palette-900);
+  --hover: #103a2b;
+  --active: #14503c;
+
+  --text: var(--palette-100);
+  --soft: var(--palette-400);
+  --border: #1e5440;
+  --link: var(--palette-300);
+
+  --header-bg: #071a13;
+
+  --accent: var(--palette-500);
+  --accent-hover: #5aa67b;
+  --accent-text: var(--palette-950);
+
+  --code-bg: var(--palette-950);
+  --inline-code: #ffffff1f;
+
+  --danger-bg: var(--danger-900);
+  --danger: var(--danger-300);
+
+  --shadow: #00000080;
+}

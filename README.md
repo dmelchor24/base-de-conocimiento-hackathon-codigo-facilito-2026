@@ -33,9 +33,26 @@ Agente de preguntas y respuestas sobre la plataforma de Código Facilito. Respon
 │   └── requirements.txt
 └── web/                 # Interfaz de chat
     ├── index.html
+    ├── design-system/
+    │   └── tokens.css   # Paleta, fuentes, tamaños, radios y espaciado
     ├── styles.css
     └── app.js
 ```
+
+## Design system
+Toda la apariencia del chat se controla desde `web/design-system/tokens.css`. `styles.css` no tiene colores ni fuentes escritos a mano.
+
+| Capa | Qué contiene | Ejemplo |
+|------|--------------|---------|
+| Primitivos | Valores crudos: paleta, fuentes, escala de tamaños, espaciado, radios, duraciones | `--palette-700`, `--font-sans`, `--text-md` |
+| Semánticos | Para qué se usa cada valor en el tema claro | `--accent`, `--surface`, `--header-bg` |
+| Tema oscuro | Solo los semánticos que cambian con `data-theme="dark"` | `--surface`, `--text` |
+
+Cambios comunes:
+- **Paleta:** edita los valores `--palette-50` a `--palette-950`. Los dos temas se actualizan.
+- **Fuente:** cambia `--font-sans` (texto) o `--font-mono` (código). Para una fuente web, agrega su `@import` al inicio de `tokens.css`.
+- **Tamaño de texto, radios y espaciado:** edita las escalas `--text-*`, `--radius-*` y `--space-*`.
+- **Un color puntual:** cambia el token semántico, por ejemplo `--accent` para los botones principales.
 
 ## Requisitos
 
