@@ -1,0 +1,19 @@
+# Variables de entorno (contienen la URL de la Lambda). La plantilla .env.example sí se versiona.
+.env
+.env.*
+!.env.example
+
+# AWS SAM
+.aws-sam/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Sistema y editores
+.DS_Store
+.idea/
+.vscode/
+*.log

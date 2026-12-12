@@ -1,0 +1,128 @@
+# Base de conocimiento – Hackathon Código Facilito 2026
+
+Agente de preguntas y respuestas sobre la plataforma de Código Facilito. Responde solo con la información de los documentos cargados en una base de conocimiento de Amazon Bedrock. Se despliega con AWS SAM.
+
+## Arquitectura
+
+```
+Chat web ──HTTP──> Lambda (URL de función) ──> Harness (AgentCore) ──MCP──> Gateway ──> Base de conocimiento ──> Bucket S3
+```
+
+| Paso | Recurso | Descripción |
+|------|---------|-------------|
+| 1 | Bucket S3 | Almacena los documentos. Con versionado, cifrado AES256 y acceso público bloqueado. |
+| 2 | Base de conocimiento administrada | Bedrock Knowledge Base tipo `MANAGED` con embeddings administrados y un origen de datos S3. |
+| 3 | Gateway de AgentCore | Protocolo MCP con autenticación IAM. Su target usa el conector `bedrock-knowledge-bases` (`AgenticRetrieveStream`). |
+| 4 | Harness de AgentCore | Agente administrado con Amazon Nova 2 Lite. Su prompt de sistema limita las respuestas a la base de conocimiento. |
+| 5 | Lambda (`src/`) | Invoca el Harness con reintentos y se expone con una URL de función (con CORS habilitado para el chat web). |
+| 6 | Chat web (`web/`) | Interfaz de chat que consulta la URL de la Lambda. |
+
+## Estructura
+
+```
+.
+├── template.yaml        # Infraestructura (SAM / CloudFormation)
+├── samconfig.toml       # Configuración de despliegue y nombres de recursos
+├── .env                 # URL de la Lambda para el chat (LAMBDA_URL). Ignorado por Git
+├── .env.example         # Plantilla del .env (sí se versiona)
+├── .gitignore
+├── src/
+│   ├── lambda_function.py
+│   └── requirements.txt
+└── web/                 # Interfaz de chat
+    ├── index.html
+    ├── styles.css
+    └── app.js
+```
+
+## Requisitos
+
+- Cuenta de AWS con acceso a Amazon Bedrock y AgentCore en `us-east-1`.
+- Acceso habilitado al modelo `global.amazon.nova-2-lite-v1:0`.
+- [AWS CLI](https://aws.amazon.com/cli/) con credenciales configuradas.
+- [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html).
+- Python 3.14 (runtime de la Lambda).
+
+## Despliegue
+
+```bash
+sam validate --lint
+sam build
+sam deploy
+```
+
+`sam deploy` toma el stack, la región y los parámetros de `samconfig.toml`. Para borrar todo:
+
+```bash
+sam delete
+```
+
+## Cargar documentos
+
+1. Sube los documentos al bucket (`BucketName`, por defecto `bucket-base-de-conocimiento`).
+2. Verifica que el origen de datos termine de sincronizar. Puedes consultar su ID en la salida `DataSourceId`.
+
+## Chat web
+Interfaz de chat en `web/` (HTML, CSS y JavaScript, sin dependencias).
+1. Copia `.env.example` a `.env` en la raíz y reemplaza el valor por la salida `FunctionUrl`:
+   ```
+   LAMBDA_URL=https://<id>.lambda-url.us-east-1.on.aws/
+   ```
+2. Sirve la **raíz del proyecto** (no la carpeta `web/`, o el navegador no podrá leer `../.env`):
+   ```bash
+   python3 -m http.server 8000
+   ```
+3. Abre `http://localhost:8000/web/`.
+
+Características:
+- Pantalla de bienvenida con preguntas sugeridas que se envían con un clic.
+- Barra lateral para crear y eliminar chats (con confirmación), agrupados en Hoy, Ayer y Anteriores. Incluye "Eliminar todos los chats".
+- Respuestas con formato Markdown (títulos, listas, tablas, código), botón "Copiar" en respuestas y bloques de código, y botón "Reintentar" en los errores.
+- Botón para bajar al último mensaje, contador de caracteres cerca del límite de 2000 y tema claro/oscuro.
+- Sin historial: los chats viven solo en la memoria de la página y se pierden al cerrar o recargar el navegador. Lo único que se guarda en `localStorage` es la preferencia de tema (`tema`).
+- Cada pregunta se envía sola, con un `sessionId` nuevo. El agente no recibe contexto de mensajes anteriores y siempre consulta la base de conocimiento.
+- La respuesta aparece de forma progresiva. Es un efecto visual, la Lambda responde completa.
+- Si ves "Failed to fetch", despliega la versión actual de `template.yaml` (`sam build && sam deploy`) para habilitar CORS en la URL de la función.
+
+## Uso por API
+
+Al terminar el despliegue, la salida `FunctionUrl` contiene la URL de la Lambda.
+
+```bash
+curl -X POST "<FunctionUrl>" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "¿Qué cursos ofrece Código Facilito?", "sessionId": "opcional"}'
+```
+
+- `prompt` (o `query`): pregunta del usuario. Es obligatorio.
+- `sessionId`: identificador de sesión. Si falta, se genera uno. El chat web envía uno nuevo en cada pregunta para no mantener contexto.
+
+Si la pregunta no tiene relación con Código Facilito, el agente responde que solo puede consultar esa información.
+
+## Parámetros principales
+
+Se definen en `template.yaml` y se sobrescriben en `samconfig.toml`.
+
+| Parámetro | Valor por defecto |
+|-----------|-------------------|
+| `BucketName` | `bucket-base-de-conocimiento` |
+| `KnowledgeBaseName` | `base-de-conocimiento-administrada` |
+| `GatewayName` | `gateway-base-de-conocimiento` |
+| `HarnessName` | `agenteHarnessBaseDeConocimiento` |
+| `HarnessModelId` | `global.amazon.nova-2-lite-v1:0` |
+| `HarnessTemperature` | `0.3` |
+| `HarnessMaxTokens` | `20000` |
+| `LambdaFunctionName` | `funcion-agente-base-de-conocimiento` |
+
+## Salidas del stack
+
+`BucketNameOut`, `KnowledgeBaseId`, `KnowledgeBaseArn`, `DataSourceId`, `GatewayId`, `GatewayUrl`, `GatewayArn`, `HarnessArn`, `HarnessId`, `LambdaFunctionArn` y `FunctionUrl`.
+
+## Seguridad
+
+- La URL de la función usa `AuthType: NONE`, así que cualquiera con la URL puede invocarla. Para producción, cambia a `AWS_IAM` o agrega autenticación y límites de uso.
+- CORS está abierto a cualquier origen (`AllowOrigins: '*'`, solo `POST`). En producción, reemplaza `'*'` por el dominio del chat.
+- `.gitignore` excluye `.env` (y `.env.*`) para no subir la URL a Git, pero conserva `.env.example`. También ignora `.aws-sam/`, `.DS_Store` y archivos temporales de Python.
+- El chat lee `.env` desde el navegador, así que el servidor que lo publique también entrega ese archivo. Úsalo solo en local y deja en `.env` únicamente `LAMBDA_URL`.
+- Los roles IAM limitan el acceso con `aws:SourceAccount` y `aws:SourceArn`.
+- Los nombres de varios recursos (bucket, roles) son fijos. Cámbialos si despliegas más de una vez en la misma cuenta.

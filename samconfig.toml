@@ -1,0 +1,49 @@
+version = 0.1
+
+[default.global.parameters]
+# Nombre del stack en CloudFormation (compartido por deploy y delete)
+stack_name = "base-de-conocimiento-codigo-facilito-2026"
+# Region de AWS donde se desplegaran los recursos
+region = "us-east-1"
+
+[default.deploy.parameters]
+# Prefijo para organizar los artefactos dentro del bucket de SAM
+s3_prefix = "sam-artifacts-base-de-conocimiento"
+# Desactivar confirmacion de cambios
+confirm_changeset = false
+# Capacidades IAM requeridas para crear roles y politicas con nombre
+capabilities = ["CAPABILITY_IAM", "CAPABILITY_NAMED_IAM"]
+# No revertir cambios si el despliegue falla
+disable_rollback = true
+# Habilitar la resolucion automatica del bucket de artefactos S3
+resolve_s3 = true
+
+# Estos valores sobreescriben los parametros definidos en template.yaml
+parameter_overrides = [
+    # === PASO 1: S3 ===
+    "BucketName=bucket-base-de-conocimiento",
+
+    # === PASO 2: BASE DE CONOCIMIENTO ADMINISTRADA ===
+    "KnowledgeBaseName=base-de-conocimiento-administrada",
+    "KnowledgeBaseDescription=Base de conocimiento administrada con recuperacion administrada",
+
+    # === PASO 3: GATEWAY ===
+    "GatewayName=gateway-base-de-conocimiento",
+    "GatewayTargetName=target-base-de-conocimiento",
+
+    # === PASO 4: HARNESS ===
+    "HarnessName=agenteHarnessBaseDeConocimiento",
+    "HarnessModelId=global.amazon.nova-2-lite-v1:0",
+    "HarnessTemperature=0.3",
+
+    # === PASO 5: LAMBDA ===
+    "LambdaFunctionName=funcion-agente-base-de-conocimiento",
+
+    # === NOMBRES DE RECURSOS IAM ===
+    "GatewayRoleName=rol-ejecucion-gateway-base-de-conocimiento",
+    "GatewayPolicyName=politica-ejecucion-base-de-conocimiento",
+    "HarnessRoleName=rol-ejecucion-agente-harness",
+    "HarnessPolicyName=politica-bedrock-market-agente-harness",
+    "LambdaRoleName=rol-ejecucion-lambda-base-de-conocimiento",
+    "LambdaPolicyName=politica-ejecucion-agente-harness"
+]

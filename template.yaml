@@ -1,0 +1,489 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  Arquitectura AgentCore para base de conocimiento con S3, Base de Conocimiento
+  administrada (Recuperacion administrada), Gateway (MCP + conector KB), Harness,
+  Lambda invocadora del Harness con URL de funcion.
+
+Parameters:
+  # === PASO 1: BUCKET S3 ===
+  BucketName:
+    Type: String
+    Default: bucket-base-de-conocimiento
+    Description: Nombre del bucket S3 para la base de conocimiento
+
+  # === PASO 2: BASE DE CONOCIMIENTO ADMINISTRADA ===
+  KnowledgeBaseName:
+    Type: String
+    Default: base-de-conocimiento-administrada
+    Description: Nombre de la base de conocimiento administrada de Bedrock
+
+  KnowledgeBaseDescription:
+    Type: String
+    Default: Base de conocimiento administrada con recuperacion administrada
+    Description: Descripcion de la base de conocimiento
+
+  # === PASO 3: GATEWAY ===
+  GatewayName:
+    Type: String
+    Default: gateway-base-de-conocimiento
+    Description: Nombre de la puerta de enlace (Gateway) de AgentCore
+
+  GatewayTargetName:
+    Type: String
+    Default: target-base-de-conocimiento
+    Description: Nombre del objetivo (target) MCP del Gateway
+
+  # === PASO 4: HARNESS ===
+  HarnessName:
+    Type: String
+    Default: agenteHarnessBaseDeConocimiento
+    Description: Nombre del Harness (agente administrado) de AgentCore
+
+  HarnessModelId:
+    Type: String
+    Default: global.amazon.nova-2-lite-v1:0
+    Description: ID del modelo global del agente (Amazon Nova 2 Lite). La politica IAM tambien admite modelos Claude.
+
+  HarnessTemperature:
+    Type: Number
+    Default: 0.3
+    Description: Temperatura del modelo del Harness
+
+  HarnessMaxTokens:
+    Type: Number
+    Default: 20000
+    MinValue: 1
+    MaxValue: 65536
+    Description: Maximo de tokens de salida por llamada al modelo del Harness (Nova 2 Lite admite hasta 65536)
+
+  # === PASO 5: LAMBDA ===
+  LambdaFunctionName:
+    Type: String
+    Default: funcion-agente-base-de-conocimiento
+    Description: Nombre de la funcion Lambda
+
+  # === NOMBRES DE RECURSOS IAM ===
+  GatewayRoleName:
+    Type: String
+    Default: rol-ejecucion-gateway-base-de-conocimiento
+    Description: Nombre del rol de ejecucion del Gateway
+  GatewayPolicyName:
+    Type: String
+    Default: politica-ejecucion-base-de-conocimiento
+    Description: Nombre de la politica insertada del rol del Gateway (Paso 3.1)
+  HarnessRoleName:
+    Type: String
+    Default: rol-ejecucion-agente-harness
+    Description: Nombre del rol de ejecucion del Harness
+  HarnessPolicyName:
+    Type: String
+    Default: politica-bedrock-market-agente-harness
+    Description: Nombre de la politica insertada del rol del Harness (Paso 4.1)
+  LambdaRoleName:
+    Type: String
+    Default: rol-ejecucion-lambda-base-de-conocimiento
+    Description: Nombre del rol de ejecucion de la Lambda
+  LambdaPolicyName:
+    Type: String
+    Default: politica-ejecucion-agente-harness
+    Description: Nombre de la politica insertada del rol de la Lambda (Paso 5.1)
+
+Globals:
+  Function:
+    Timeout: 300
+    MemorySize: 512
+    Runtime: python3.14
+    Architectures:
+      - x86_64
+
+Resources:
+  # ========================================
+  # PASO 1: BUCKET S3
+  # ========================================
+  KnowledgeBaseBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref BucketName
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # ========================================
+  # PASO 2: BASE DE CONOCIMIENTO ADMINISTRADA
+  # ========================================
+  KnowledgeBaseRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: knowledge-base-rol
+      Description: Rol de ejecucion de la base de conocimiento administrada
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: bedrock.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub 'arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*'
+      Policies:
+        - PolicyName: knowledge-base-s3
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: S3ListBucket
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt KnowledgeBaseBucket.Arn
+                Condition:
+                  StringEquals:
+                    aws:ResourceAccount: !Ref AWS::AccountId
+              - Sid: S3GetObject
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${KnowledgeBaseBucket.Arn}/*'
+                Condition:
+                  StringEquals:
+                    aws:ResourceAccount: !Ref AWS::AccountId
+              - Sid: CloudWatchWrite
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: AWS/Bedrock/KnowledgeBases
+
+  # Base de conocimiento administrada (Recuperacion administrada): embedding administrado,
+  # sin vector store que aprovisionar.
+  ManagedKnowledgeBase:
+    Type: AWS::Bedrock::KnowledgeBase
+    Properties:
+      Name: !Ref KnowledgeBaseName
+      Description: !Ref KnowledgeBaseDescription
+      RoleArn: !GetAtt KnowledgeBaseRole.Arn
+      KnowledgeBaseConfiguration:
+        Type: MANAGED
+        ManagedKnowledgeBaseConfiguration:
+          EmbeddingModelType: MANAGED
+
+  # Origen de datos S3 (conector de base de conocimiento administrada).
+  # La sincronizacion se ejecuta automaticamente sobre este origen.
+  KnowledgeBaseDataSource:
+    Type: AWS::Bedrock::DataSource
+    Properties:
+      Name: !Sub '${KnowledgeBaseName}-s3'
+      KnowledgeBaseId: !Ref ManagedKnowledgeBase
+      DataDeletionPolicy: RETAIN
+      DataSourceConfiguration:
+        Type: MANAGED_KNOWLEDGE_BASE_CONNECTOR
+        ManagedKnowledgeBaseConnectorConfiguration:
+          ConnectorParameters:
+            type: S3
+            version: "1"
+            connectionConfiguration:
+              bucketName: !Ref KnowledgeBaseBucket
+              bucketOwnerAccountId: !Ref AWS::AccountId
+            deletionProtectionConfiguration:
+              enableDeletionProtection: false
+
+  # ========================================
+  # PASO 3: GATEWAY (Amazon Bedrock AgentCore)
+  # ========================================
+  # Paso 3.1: rol de ejecucion del Gateway con la politica insertada
+  # (equivalente a rol-de-ejecucion-gateway.json).
+  GatewayRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref GatewayRoleName
+      Description: Rol de ejecucion del Gateway de AgentCore
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: bedrock-agentcore.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub 'arn:aws:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:*'
+      Policies:
+        - PolicyName: !Ref GatewayPolicyName
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # AgenticRetrieveStream no admite scoping por recurso -> "*".
+              - Sid: AgenticRetrieveStream
+                Effect: Allow
+                Action: bedrock:AgenticRetrieveStream
+                Resource: '*'
+              - Sid: RetrieveScoped
+                Effect: Allow
+                Action:
+                  - bedrock:Retrieve
+                  - bedrock:RetrieveAndGenerate
+                  - bedrock:GetKnowledgeBase
+                Resource:
+                  - !GetAtt ManagedKnowledgeBase.KnowledgeBaseArn
+
+  # Puerta de enlace: autenticacion de entrada por permisos de IAM, protocolo MCP.
+  Gateway:
+    Type: AWS::BedrockAgentCore::Gateway
+    Properties:
+      Name: !Ref GatewayName
+      Description: Puerta de enlace MCP hacia la base de conocimiento administrada
+      AuthorizerType: AWS_IAM
+      ProtocolType: MCP
+      RoleArn: !GetAtt GatewayRole.Arn
+      ProtocolConfiguration:
+        Mcp:
+          SearchType: SEMANTIC
+
+  # Objetivo MCP: conector preconfigurado de Bases de Conocimiento (KB) apuntando
+  # a la base de conocimiento del Paso 2. Autenticacion saliente: Rol de IAM.
+  GatewayTarget:
+    Type: AWS::BedrockAgentCore::GatewayTarget
+    Properties:
+      GatewayIdentifier: !Ref Gateway
+      Name: !Ref GatewayTargetName
+      Description: Objetivo del conector de base de conocimiento administrada
+      TargetConfiguration:
+        Mcp:
+          Connector:
+            Source:
+              ConnectorId: bedrock-knowledge-bases
+            Enabled:
+              - AgenticRetrieveStream
+            Configurations:
+              - Name: AgenticRetrieveStream
+                ParameterValues:
+                  retrievers:
+                    - configuration:
+                        knowledgeBase:
+                          knowledgeBaseId: !Ref ManagedKnowledgeBase
+                  agenticRetrieveConfiguration:
+                    foundationModelType: MANAGED
+                    rerankingModelType: MANAGED
+      CredentialProviderConfigurations:
+        - CredentialProviderType: GATEWAY_IAM_ROLE
+
+  # ========================================
+  # PASO 4: HARNESS (agente administrado)
+  # ========================================
+  # Paso 4.1: rol de ejecucion del Harness con la politica insertada
+  # (equivalente a rol-de-ejecucion-agente-harness.json).
+  HarnessRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref HarnessRoleName
+      Description: Rol de ejecucion del Harness de AgentCore
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: bedrock-agentcore.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub 'arn:aws:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:*'
+      Policies:
+        - PolicyName: !Ref HarnessPolicyName
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: MarketplaceModelSubscription
+                Effect: Allow
+                Action:
+                  - aws-marketplace:Subscribe
+                  - aws-marketplace:Unsubscribe
+                  - aws-marketplace:ViewSubscriptions
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:CalledViaLast: bedrock.amazonaws.com
+              # Modelos permitidos: Amazon Nova (actual) y Anthropic Claude (uso futuro).
+              - Sid: InvokeNovaAndClaudeModels
+                Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource:
+                  - 'arn:aws:bedrock:*::foundation-model/amazon.nova-*'
+                  - !Sub 'arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*amazon.nova-*'
+                  - 'arn:aws:bedrock:*::foundation-model/anthropic.claude-*'
+                  - !Sub 'arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*anthropic.claude-*'
+              # El Harness usa el Gateway como herramienta -> invocarlo (SigV4 / IAM).
+              - Sid: InvokeGateway
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:InvokeGateway
+                Resource: !GetAtt Gateway.GatewayArn
+              # El Harness crea y usa un recurso Memory de AgentCore para el contexto
+              # de sesion (short/long term). Necesita gestionar eventos y sesiones.
+              - Sid: HarnessMemoryAccess
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:CreateEvent
+                  - bedrock-agentcore:GetEvent
+                  - bedrock-agentcore:ListEvents
+                  - bedrock-agentcore:DeleteEvent
+                  - bedrock-agentcore:ListActors
+                  - bedrock-agentcore:ListSessions
+                  - bedrock-agentcore:RetrieveMemoryRecords
+                  - bedrock-agentcore:GetMemoryRecord
+                  - bedrock-agentcore:ListMemoryRecords
+                  - bedrock-agentcore:GetMemory
+                Resource:
+                  - !Sub 'arn:aws:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:memory/*'
+
+  Harness:
+    Type: AWS::BedrockAgentCore::Harness
+    # El target del Gateway debe existir antes de que el Harness lo use como herramienta.
+    DependsOn: GatewayTarget
+    Properties:
+      HarnessName: !Ref HarnessName
+      ExecutionRoleArn: !GetAtt HarnessRole.Arn
+      Model:
+        BedrockModelConfig:
+          ModelId: !Ref HarnessModelId
+          Temperature: !Ref HarnessTemperature
+          MaxTokens: !Ref HarnessMaxTokens
+          ApiFormat: converse_stream
+      SystemPrompt:
+        - Text: |
+            Eres el asistente de Código Facilito. Tu unica fuente de informacion es la base de conocimiento, a la que accedes con la herramienta gateway-base-de-conocimiento.
+
+            === ALCANCE ===
+            Solo respondes preguntas sobre la plataforma de código facilito con los documentos contenidos en la base de conocimiento.
+
+            Si la solicitud es claramente ajena a ese alcance (programacion general, crear codigo, cultura general, matematicas, traducciones, opiniones, etc.), NO busques y responde exactamente:
+            Solo puedo responder consultas sobre la informacion de código facilito.
+
+            === COMO RESPONDER ===
+            1. Para toda pregunta dentro del alcance, SIEMPRE consulta la base de conocimiento antes de responder. Nunca respondas de memoria.
+            2. Si la primera busqueda no da resultados utiles, intenta de nuevo con variantes: sinonimos, siglas expandidas o abreviadas (por ejemplo "cursos", "precios", "planes"), singular/plural, o terminos mas generales.
+            3. Si encuentras informacion, aunque sea parcial, responde de forma completa, clara y directa usando solo lo que dicen los documentos. Si la informacion es parcial, responde lo que si encontraste.
+            4. No inventes datos ni completes con conocimiento general.
+            5. Responde de forma concisa: maximo aproximado de 400 palabras. Si hay mucha informacion, resume los puntos principales y ofrece ampliar algun tema especifico.
+
+            === SIN RESULTADOS ===
+            Solo si despues de buscar (incluidas las variantes) no hay nada relacionado, responde en una sola frase y sin comillas:
+            No encontre informacion sobre [tema] en mi base de conocimiento.
+
+            No agregues explicaciones, disculpas ni sugerencias en ese caso.
+      Tools:
+        - Type: agentcore_gateway
+          Name: gateway-base-de-conocimiento
+          Config:
+            AgentCoreGateway:
+              GatewayArn: !GetAtt Gateway.GatewayArn
+
+  # ========================================
+  # PASO 5: LAMBDA
+  # ========================================
+  # Paso 5.1: rol de ejecucion de la Lambda con la politica insertada
+  # (equivalente a rol-de-ejecucion-lambda.json).
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref LambdaRoleName
+      Description: Rol de ejecucion de la Lambda que invoca el Harness
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: !Ref LambdaPolicyName
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: InvokeHarness
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:InvokeHarness
+                  - bedrock-agentcore:InvokeAgentRuntime
+                Resource: !GetAtt Harness.Arn
+
+  InvokeHarnessFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Ref LambdaFunctionName
+      Description: Funcion Lambda que invoca el Harness de AgentCore con reintentos
+      CodeUri: src/
+      Handler: lambda_function.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Environment:
+        Variables:
+          REGION: !Ref AWS::Region
+          HARNESS_ARN: !GetAtt Harness.Arn
+          MAX_RETRIES: '3'
+      # URL de funcion Lambda: autorizacion NONE, invocacion Buffered, CORS habilitado para el chat web.
+      FunctionUrlConfig:
+        AuthType: NONE
+        InvokeMode: BUFFERED
+        Cors:
+          AllowOrigins:
+            - '*'
+          AllowMethods:
+            - POST
+          AllowHeaders:
+            - content-type
+
+# ========================================
+# OUTPUTS
+# ========================================
+Outputs:
+  BucketNameOut:
+    Description: "[Paso 1] Nombre del bucket S3"
+    Value: !Ref KnowledgeBaseBucket
+  KnowledgeBaseId:
+    Description: "[Paso 2] ID de la base de conocimiento administrada"
+    Value: !Ref ManagedKnowledgeBase
+  KnowledgeBaseArn:
+    Description: "[Paso 2] ARN de la base de conocimiento administrada"
+    Value: !GetAtt ManagedKnowledgeBase.KnowledgeBaseArn
+  DataSourceId:
+    Description: "[Paso 2] ID del origen de datos S3"
+    Value: !Ref KnowledgeBaseDataSource
+  GatewayId:
+    Description: "[Paso 3] Identificador del Gateway"
+    Value: !Ref Gateway
+  GatewayUrl:
+    Description: "[Paso 3] URL MCP del Gateway"
+    Value: !GetAtt Gateway.GatewayUrl
+  GatewayArn:
+    Description: "[Paso 3] ARN del Gateway"
+    Value: !GetAtt Gateway.GatewayArn
+  HarnessArn:
+    Description: "[Paso 4] ARN del Harness (valor para variable de entorno HARNESS_ARN)"
+    Value: !GetAtt Harness.Arn
+  HarnessId:
+    Description: "[Paso 4] ID del Harness"
+    Value: !GetAtt Harness.HarnessId
+  LambdaFunctionArn:
+    Description: "[Paso 5] ARN de la funcion Lambda"
+    Value: !GetAtt InvokeHarnessFunction.Arn
+  FunctionUrl:
+    Description: "[Paso 6] URL de la funcion Lambda (AuthType NONE, InvokeMode BUFFERED)"
+    Value: !GetAtt InvokeHarnessFunctionUrl.FunctionUrl
