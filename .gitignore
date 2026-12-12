@@ -20,3 +20,6 @@ venv/
 
 # Diagramas
 *.drawio
+
+# Documentos de prueba
+docs-kb/
