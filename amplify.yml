@@ -1,0 +1,31 @@
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - echo "Sin dependencias que instalar"
+    build:
+      commands:
+        # Falla el build si falta la variable de entorno LAMBDA_URL (se define en Amplify)
+        - test -n "$LAMBDA_URL" || { echo "Falta la variable de entorno LAMBDA_URL en Amplify"; exit 1; }
+        # app.js lee la URL de la Lambda desde /.env
+        - echo "LAMBDA_URL=$LAMBDA_URL" > web/.env
+  artifacts:
+    baseDirectory: web
+    files:
+      - '**/*'
+customHeaders:
+  - pattern: '**/*'
+    headers:
+      - key: X-Content-Type-Options
+        value: nosniff
+      - key: X-Frame-Options
+        value: DENY
+      - key: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - key: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains
+  - pattern: '/.env'
+    headers:
+      - key: Cache-Control
+        value: no-store

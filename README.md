@@ -20,6 +20,7 @@ Agente de preguntas y respuestas sobre la plataforma de Código Facilito. Respon
 ```
 .
 ├── template.yaml        # Infraestructura (SAM / CloudFormation)
+├── amplify.yml          # Compilación y cabeceras para AWS Amplify Hosting
 ├── samconfig.toml       # Configuración de despliegue y nombres de recursos
 ├── .env                 # URL de la Lambda para el chat (LAMBDA_URL). Ignorado por Git
 ├── .env.example         # Plantilla del .env (sí se versiona)
