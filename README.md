@@ -12,15 +12,15 @@ Agente de preguntas y respuestas sobre la plataforma de Código Facilito. Respon
 | 2 | Base de conocimiento administrada | Bedrock Knowledge Base tipo `MANAGED` con embeddings administrados y un origen de datos S3. |
 | 3 | Gateway de AgentCore | Protocolo MCP con autenticación IAM. Su target usa el conector `bedrock-knowledge-bases` (`AgenticRetrieveStream`). |
 | 4 | Harness de AgentCore | Agente administrado con Amazon Nova 2 Lite. Su prompt de sistema limita las respuestas a la base de conocimiento. |
-| 5 | Lambda (`src/`) | Invoca el Harness con reintentos y se expone con una URL de función (con CORS habilitado para el chat web). |
-| 6 | Chat web (`web/`) | Interfaz de chat que consulta la URL de la Lambda. |
+| 5 | Lambda (`src/`) | Invoca el Harness con reintentos y se expone con una URL de función (CORS limitado al dominio de Amplify y a `http://localhost:8000`). |
+| 6 | Chat web (`web/`) | Interfaz de chat que consulta la URL de la Lambda. Se publica en AWS Amplify Hosting. |
 
 ## Estructura
 
 ```
 .
 ├── template.yaml        # Infraestructura (SAM / CloudFormation)
-├── amplify.yml          # Compilación y cabeceras para AWS Amplify Hosting
+├── amplify.yml          # Referencia de la configuración de Amplify (ver sección Amplify)
 ├── samconfig.toml       # Configuración de despliegue y nombres de recursos
 ├── .env                 # URL de la Lambda para el chat (LAMBDA_URL). Ignorado por Git
 ├── .env.example         # Plantilla del .env (sí se versiona)
@@ -37,7 +37,8 @@ Agente de preguntas y respuestas sobre la plataforma de Código Facilito. Respon
     ├── design-system/
     │   └── tokens.css   # Paleta, fuentes, tamaños, radios y espaciado
     ├── styles.css
-    └── app.js
+    ├── app.js
+    └── config.env       # Lo genera el build de Amplify (LAMBDA_URL). Ignorado por Git
 ```
 
 ## Design system
@@ -102,7 +103,49 @@ Características:
 - Sin historial: los chats viven solo en la memoria de la página y se pierden al cerrar o recargar el navegador. Lo único que se guarda en `localStorage` es la preferencia de tema (`tema`).
 - Cada pregunta se envía sola, con un `sessionId` nuevo. El agente no recibe contexto de mensajes anteriores y siempre consulta la base de conocimiento.
 - La respuesta aparece de forma progresiva. Es un efecto visual, la Lambda responde completa.
-- Si ves "Failed to fetch", despliega la versión actual de `template.yaml` (`sam build && sam deploy`) para habilitar CORS en la URL de la función.
+- Si ves "Failed to fetch", revisa que el origen desde el que abres el chat esté en `AllowedOrigins` (`samconfig.toml`) y despliega con `sam build && sam deploy`.
+
+## Amplify
+
+El chat web se publica en AWS Amplify Hosting desde la rama `main` de GitHub. Despliega primero el backend con `sam deploy`, porque Amplify necesita la URL de la Lambda.
+
+### Configuración de compilación
+
+En la consola de Amplify, en la configuración de compilación de la app:
+
+| Campo | Valor |
+|-------|-------|
+| Root directory | `./` |
+| Install command | `echo "Sin dependencias"` |
+| Build command | `test -n "$LAMBDA_URL" && echo "LAMBDA_URL=$LAMBDA_URL" > web/config.env` |
+| Output directory | `web` |
+
+Amplify usa estos campos de la consola. El archivo `amplify.yml` del repo tiene la misma configuración como referencia, pero en este flujo de despliegue no se aplica.
+
+### Variables de entorno
+
+En **Environment variables**, crea una variable:
+
+| Variable | Valor |
+|----------|-------|
+| `LAMBDA_URL` | Salida `FunctionUrl` del stack, por ejemplo `https://<id>.lambda-url.us-east-1.on.aws/` |
+
+Puedes obtener el valor con `sam list stack-outputs` o copiarlo de tu `.env` local. Si la URL cambia, actualiza la variable y vuelve a desplegar: el sitio sigue usando la URL anterior hasta el siguiente build.
+
+### Fase de build
+
+El repo no tiene dependencias ni paso de compilación, porque `web/` es HTML, CSS y JavaScript estáticos. Cada fase hace lo siguiente:
+
+1. **Install:** `echo "Sin dependencias"` solo imprime un mensaje. Sin este cambio, Amplify ejecuta `npm install` y falla porque no existe `package.json`.
+2. **Build:** el comando tiene dos partes unidas con `&&`:
+   - `test -n "$LAMBDA_URL"` comprueba que la variable no esté vacía. Si falta, el build falla aquí y no se publica un chat que no puede conectarse.
+   - `echo "LAMBDA_URL=$LAMBDA_URL" > web/config.env` crea el archivo que lee `app.js` para conocer la URL de la Lambda. El `.env` local no se usa porque no está en Git, y Amplify bloquea con 403 los archivos que empiezan con punto.
+3. **Output:** Amplify publica el contenido de `web/` en la raíz del dominio. El chat queda en `https://<app>.amplify.app/` y la configuración en `https://<app>.amplify.app/config.env`.
+
+### Comprobar el despliegue
+
+- `https://<app>.amplify.app/config.env` debe mostrar la línea `LAMBDA_URL=...`. Si responde 404, el build no generó el archivo: revisa el build command y la variable de entorno.
+- El dominio de Amplify debe estar en el parámetro `AllowedOrigins` de `samconfig.toml`. Si no está, el navegador bloquea las peticiones a la Lambda por CORS ("Failed to fetch").
 
 ## Uso por API
 
@@ -133,6 +176,8 @@ Se definen en `template.yaml` y se sobrescriben en `samconfig.toml`.
 | `HarnessTemperature` | `0.3` |
 | `HarnessMaxTokens` | `20000` |
 | `LambdaFunctionName` | `funcion-agente-base-de-conocimiento` |
+| `LambdaReservedConcurrency` | `0` (sin reserva). Si es mayor que 0, limita las ejecuciones en paralelo de la Lambda |
+| `AllowedOrigins` | `https://base-de-conocimiento-hackathon-codigo-fa.amplify.app,http://localhost:8000` |
 
 ## Salidas del stack
 
@@ -141,9 +186,10 @@ Se definen en `template.yaml` y se sobrescriben en `samconfig.toml`.
 ## Seguridad
 
 - La URL de la función usa `AuthType: NONE`, así que cualquiera con la URL puede invocarla. Para producción, cambia a `AWS_IAM` o agrega autenticación y límites de uso.
-- CORS está abierto a cualquier origen (`AllowOrigins: '*'`, solo `POST`). En producción, reemplaza `'*'` por el dominio del chat.
+- CORS solo permite `POST` desde los orígenes de `AllowedOrigins`. Esto impide que otras webs usen la Lambda desde el navegador, pero no bloquea llamadas directas como `curl`.
+- `LambdaReservedConcurrency` puede limitar las ejecuciones en paralelo. AWS exige dejar al menos 10 ejecuciones sin reservar en la cuenta. Con el límite por defecto de 10 no se puede reservar ninguna, y el propio límite de la cuenta actúa como tope. Para usarlo, pide un aumento en Service Quotas (`L-B99A9384`).
 - `.gitignore` excluye `.env` (y `.env.*`) para no subir la URL a Git, pero conserva `.env.example`. También ignora `.aws-sam/`, `.DS_Store` y archivos temporales de Python.
 - El chat lee `.env` desde el navegador, así que el servidor que lo publique también entrega ese archivo. Úsalo solo en local y deja en `.env` únicamente `LAMBDA_URL`.
-- En AWS Amplify el build genera `web/config.env` a partir de la variable de entorno `LAMBDA_URL` y el chat lo lee desde ahí (`.env` no se usa porque algunos hosts no publican archivos que empiezan con punto). El archivo queda público: no pongas secretos en él.
+- En Amplify, `web/config.env` queda público. No pongas secretos en él, solo `LAMBDA_URL`.
 - Los roles IAM limitan el acceso con `aws:SourceAccount` y `aws:SourceArn`.
 - Los nombres de varios recursos (bucket, roles) son fijos. Cámbialos si despliegas más de una vez en la misma cuenta.

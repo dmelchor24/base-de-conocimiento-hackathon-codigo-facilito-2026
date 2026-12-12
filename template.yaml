@@ -62,6 +62,15 @@ Parameters:
     Type: String
     Default: funcion-agente-base-de-conocimiento
     Description: Nombre de la funcion Lambda
+  LambdaReservedConcurrency:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    Description: Maximo de ejecuciones en paralelo de la Lambda (limita el costo ante abuso). 0 = sin reserva. Requiere que la cuenta conserve al menos 10 ejecuciones sin reservar
+  AllowedOrigins:
+    Type: CommaDelimitedList
+    Default: https://base-de-conocimiento-hackathon-codigo-fa.amplify.app,http://localhost:8000
+    Description: Origenes permitidos por CORS en la URL de la Lambda (dominio de Amplify y servidor local), separados por comas
 
   # === NOMBRES DE RECURSOS IAM ===
   GatewayRoleName:
@@ -89,6 +98,8 @@ Parameters:
     Default: politica-ejecucion-agente-harness
     Description: Nombre de la politica insertada del rol de la Lambda (Paso 5.1)
 
+Conditions:
+  HasReservedConcurrency: !Not [!Equals [!Ref LambdaReservedConcurrency, '0']]
 Globals:
   Function:
     Timeout: 300
@@ -433,18 +444,18 @@ Resources:
       CodeUri: src/
       Handler: lambda_function.lambda_handler
       Role: !GetAtt LambdaExecutionRole.Arn
+      ReservedConcurrentExecutions: !If [HasReservedConcurrency, !Ref LambdaReservedConcurrency, !Ref AWS::NoValue]
       Environment:
         Variables:
           REGION: !Ref AWS::Region
           HARNESS_ARN: !GetAtt Harness.Arn
           MAX_RETRIES: '3'
-      # URL de funcion Lambda: autorizacion NONE, invocacion Buffered, CORS habilitado para el chat web.
+      # URL de funcion Lambda: autorizacion NONE, invocacion Buffered, CORS limitado a los origenes del chat web.
       FunctionUrlConfig:
         AuthType: NONE
         InvokeMode: BUFFERED
         Cors:
-          AllowOrigins:
-            - '*'
+          AllowOrigins: !Ref AllowedOrigins
           AllowMethods:
             - POST
           AllowHeaders:
