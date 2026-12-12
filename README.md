@@ -4,9 +4,7 @@ Agente de preguntas y respuestas sobre la plataforma de Código Facilito. Respon
 
 ## Arquitectura
 
-```
-Chat web ──HTTP──> Lambda (URL de función) ──> Harness (AgentCore) ──MCP──> Gateway ──> Base de conocimiento ──> Bucket S3
-```
+![Diagrama de la solución](docs/diagrama-solucion.png)
 
 | Paso | Recurso | Descripción |
 |------|---------|-------------|
@@ -26,6 +24,10 @@ Chat web ──HTTP──> Lambda (URL de función) ──> Harness (AgentCore) 
 ├── .env                 # URL de la Lambda para el chat (LAMBDA_URL). Ignorado por Git
 ├── .env.example         # Plantilla del .env (sí se versiona)
 ├── .gitignore
+├── docs-kb/
+│   └── codigo-facilito.md   # Documento fuente de la base de conocimiento
+├── docs/
+│   └── diagrama-solucion.png  # Diagrama de arquitectura
 ├── src/
 │   ├── lambda_function.py
 │   └── requirements.txt

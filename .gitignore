@@ -17,3 +17,6 @@ venv/
 .idea/
 .vscode/
 *.log
+
+# Diagramas
+*.drawio
