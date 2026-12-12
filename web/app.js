@@ -1,7 +1,8 @@
 'use strict';
 
 // La URL de la Lambda se lee de .env (clave LAMBDA_URL).
-const ENV_PATHS = ['../.env', '/.env', '.env'];
+// config.env lo genera el build de Amplify (algunos hosts no publican archivos que empiezan con punto)
+const ENV_PATHS = ['config.env', '../.env', '/.env', '.env'];
 const REQUEST_TIMEOUT_MS = 120000;
 const MAX_LEN = 2000;
 const COUNTER_FROM = 1500;

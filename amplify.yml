@@ -8,8 +8,8 @@ frontend:
       commands:
         # Falla el build si falta la variable de entorno LAMBDA_URL (se define en Amplify)
         - test -n "$LAMBDA_URL" || { echo "Falta la variable de entorno LAMBDA_URL en Amplify"; exit 1; }
-        # app.js lee la URL de la Lambda desde /.env
-        - echo "LAMBDA_URL=$LAMBDA_URL" > web/.env
+        # app.js lee la URL de la Lambda desde config.env (no usa .env porque algunos hosts no publican archivos que empiezan con punto)
+        - echo "LAMBDA_URL=$LAMBDA_URL" > web/config.env
   artifacts:
     baseDirectory: web
     files:
@@ -25,7 +25,7 @@ customHeaders:
         value: strict-origin-when-cross-origin
       - key: Strict-Transport-Security
         value: max-age=31536000; includeSubDomains
-  - pattern: '/.env'
+  - pattern: '/config.env'
     headers:
       - key: Cache-Control
         value: no-store

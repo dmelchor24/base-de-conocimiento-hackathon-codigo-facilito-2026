@@ -144,5 +144,6 @@ Se definen en `template.yaml` y se sobrescriben en `samconfig.toml`.
 - CORS está abierto a cualquier origen (`AllowOrigins: '*'`, solo `POST`). En producción, reemplaza `'*'` por el dominio del chat.
 - `.gitignore` excluye `.env` (y `.env.*`) para no subir la URL a Git, pero conserva `.env.example`. También ignora `.aws-sam/`, `.DS_Store` y archivos temporales de Python.
 - El chat lee `.env` desde el navegador, así que el servidor que lo publique también entrega ese archivo. Úsalo solo en local y deja en `.env` únicamente `LAMBDA_URL`.
+- En AWS Amplify el build genera `web/config.env` a partir de la variable de entorno `LAMBDA_URL` y el chat lo lee desde ahí (`.env` no se usa porque algunos hosts no publican archivos que empiezan con punto). El archivo queda público: no pongas secretos en él.
 - Los roles IAM limitan el acceso con `aws:SourceAccount` y `aws:SourceArn`.
 - Los nombres de varios recursos (bucket, roles) son fijos. Cámbialos si despliegas más de una vez en la misma cuenta.
