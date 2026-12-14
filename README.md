@@ -1,4 +1,4 @@
-# Base de conocimiento – Hackathon Código Facilito 2026
+# Productividad laboral con IA: base de conocimiento en AWS | Hackathon Código Facilito 2026
 
 Agente de preguntas y respuestas sobre la plataforma de Código Facilito. Responde solo con la información de los documentos cargados en una base de conocimiento de Amazon Bedrock. Se despliega con AWS SAM.
 
