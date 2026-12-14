@@ -2,6 +2,35 @@
 
 Agente de preguntas y respuestas sobre la plataforma de Código Facilito. Responde solo con la información de los documentos cargados en una base de conocimiento de Amazon Bedrock. Se despliega con AWS SAM.
 
+## Demo en línea
+- **Chat publicado:** https://base-de-conocimiento-hackathon-codigo-fa.amplify.app
+
+### Video de la demo
+<!-- Reemplaza TU_URL_DEL_VIDEO por el enlace del video (YouTube, Loom, Drive, etc.) -->
+- [Enlace al video de la demo](https://www.youtube.com/watch?v=aujeZr1dky0)
+
+## Ventajas de la solución
+### Impacto tecnológico
+Pensada para un caso de uso empresarial: ninguna persona tiene que estar disponible todo el tiempo para responder preguntas. Se cargan los documentos de la empresa y cualquier usuario puede consultarlos en lenguaje natural y recibir la respuesta en tiempo oportuno.
+- Disponibilidad 24/7 sin depender de expertos internos ni de áreas de soporte.
+- Las respuestas salen solo de los documentos cargados, así que la información es consistente y controlada.
+- Actualizar el conocimiento solo requiere subir o reemplazar archivos en el bucket.
+
+Esta solución no es un simple chatbot. Es una solución especial para cualquier organización, y lo importante es qué tipo de información se carga en el bucket de S3. Con manuales, políticas, procedimientos o catálogos, el mismo stack se convierte en el asistente de ese tema, sin cambiar el código.
+
+### Innovación
+- Se usa AWS SAM para desplegar el mismo stack en distintas regiones en cuestión de minutos.
+- Es escalable y de fácil mantenimiento: basta con modificar `template.yaml` y `samconfig.toml`.
+
+### Uso de servicios de AWS
+| Servicio | Función en la solución |
+|----------|------------------------|
+| AWS Amplify | Hosting del chat web. |
+| AWS Lambda | Captura la pregunta del usuario y la envía al agente. |
+| Amazon Bedrock AgentCore (Harness) | Agente que interpreta la pregunta y redacta la respuesta. |
+| Base de conocimiento de Amazon Bedrock | Recupera la información relevante de los documentos. |
+| Amazon S3 | Almacena los documentos que consulta la base de conocimiento. |
+
 ## Arquitectura
 
 ![Diagrama de la solución](docs/diagrama-solucion.png)
@@ -20,15 +49,14 @@ Agente de preguntas y respuestas sobre la plataforma de Código Facilito. Respon
 ```
 .
 ├── template.yaml        # Infraestructura (SAM / CloudFormation)
-├── amplify.yml          # Referencia de la configuración de Amplify (ver sección Amplify)
 ├── samconfig.toml       # Configuración de despliegue y nombres de recursos
 ├── .env                 # URL de la Lambda para el chat (LAMBDA_URL). Ignorado por Git
 ├── .env.example         # Plantilla del .env (sí se versiona)
 ├── .gitignore
-├── docs-kb/
-│   └── codigo-facilito.md   # Documento fuente de la base de conocimiento
+├── docs-kb/             # Documentos de prueba para la base de conocimiento. Ignorado por Git
+│   └── codigo-facilito.md
 ├── docs/
-│   └── diagrama-solucion.png  # Diagrama de arquitectura
+│   └── diagrama-solucion.png  # Diagrama de arquitectura (el .drawio fuente se ignora en Git)
 ├── src/
 │   ├── lambda_function.py
 │   └── requirements.txt
@@ -120,7 +148,7 @@ En la consola de Amplify, en la configuración de compilación de la app:
 | Build command | `test -n "$LAMBDA_URL" && echo "LAMBDA_URL=$LAMBDA_URL" > web/config.env` |
 | Output directory | `web` |
 
-Amplify usa estos campos de la consola. El archivo `amplify.yml` del repo tiene la misma configuración como referencia, pero en este flujo de despliegue no se aplica.
+Amplify usa estos campos de la consola. El repo no incluye `amplify.yml`.
 
 ### Variables de entorno
 
@@ -188,7 +216,7 @@ Se definen en `template.yaml` y se sobrescriben en `samconfig.toml`.
 - La URL de la función usa `AuthType: NONE`, así que cualquiera con la URL puede invocarla. Para producción, cambia a `AWS_IAM` o agrega autenticación y límites de uso.
 - CORS solo permite `POST` desde los orígenes de `AllowedOrigins`. Esto impide que otras webs usen la Lambda desde el navegador, pero no bloquea llamadas directas como `curl`.
 - `LambdaReservedConcurrency` puede limitar las ejecuciones en paralelo. AWS exige dejar al menos 10 ejecuciones sin reservar en la cuenta. Con el límite por defecto de 10 no se puede reservar ninguna, y el propio límite de la cuenta actúa como tope. Para usarlo, pide un aumento en Service Quotas (`L-B99A9384`).
-- `.gitignore` excluye `.env` (y `.env.*`) para no subir la URL a Git, pero conserva `.env.example`. También ignora `.aws-sam/`, `.DS_Store` y archivos temporales de Python.
+- `.gitignore` excluye `.env` (y `.env.*`) para no subir la URL a Git, pero conserva `.env.example`. También ignora `web/config.env`, `docs-kb/`, `*.drawio`, `.aws-sam/`, `.DS_Store` y archivos temporales de Python.
 - El chat lee `.env` desde el navegador, así que el servidor que lo publique también entrega ese archivo. Úsalo solo en local y deja en `.env` únicamente `LAMBDA_URL`.
 - En Amplify, `web/config.env` queda público. No pongas secretos en él, solo `LAMBDA_URL`.
 - Los roles IAM limitan el acceso con `aws:SourceAccount` y `aws:SourceArn`.
